@@ -1,15 +1,12 @@
-# Release: publish the version committed on the dispatched branch, tag it,
-# then merge the branch into main. Dispatched by Vargas directly, or by
-# create-release-branch.yml (which does the bump/commit/branch first).
-
 name: release
 
 on:
+  push:
+    branches: ["release/v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write # npm trusted publishing (OIDC)
+  contents: read
 
 concurrency:
   group: release
@@ -17,20 +14,23 @@ concurrency:
 
 jobs:
   release:
-    # dvargasfuertes = manual dispatches; github-actions[bot] = the dispatch
-    # from create-release-branch.yml (that workflow is itself actor-gated).
-    if: github.actor == 'dvargasfuertes' || github.actor == 'github-actions[bot]'
+    if: github.actor_id == '7143571' && startsWith(github.ref, 'refs/heads/release/v')
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     env:
       RELEASE_BRANCH: ${{ github.ref_name }}
     steps:
       - name: Check out release branch
-        uses: actions/checkout@v5
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Setup node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22 # node:sqlite shipped unflagged in 22.13
 
@@ -49,6 +49,7 @@ jobs:
         id: version
         run: |
           VERSION=$(node -p "require('./packages/core/package.json').version")
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_BRANCH" == "release/v$VERSION" ]]
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Releasing v$VERSION from $RELEASE_BRANCH"
 
@@ -56,7 +57,7 @@ jobs:
         run: npm run build
 
       - name: Setup node for npm publish
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24 # bundles npm >= 11.5.1 (trusted publishing requires it)
           registry-url: https://registry.npmjs.org
@@ -69,21 +70,17 @@ jobs:
         run: npm publish --access public
         working-directory: packages/alias
 
-      - name: Tag release
+  tag:
+    needs: release
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - name: Create version tag and hand off merge-back
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git tag "v${{ steps.version.outputs.version }}"
-          git push origin "v${{ steps.version.outputs.version }}"
-
-      - name: Merge release branch into main
-        run: |
-          git config user.name "vargas-jr[bot]"
-          git config user.email "214182090+vargas-jr[bot]@users.noreply.github.com"
-          git fetch origin main
-          git checkout main
-          git merge --no-ff "origin/$RELEASE_BRANCH" -m "Merge $RELEASE_BRANCH (release v${{ steps.version.outputs.version }})"
-          git push origin main
-
-      # The release is merged and tagged — the branch has served its purpose
-      # and would only linger (release/v0.0.2 hung around until now).
-      - name: Delete the release branch
-        run: git push origin --delete "$RELEASE_BRANCH"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/${GITHUB_REF_NAME#release/}" -f sha="$GITHUB_SHA"
+          echo "[Open merge-back PR]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$GITHUB_REF_NAME?expand=1)" >> "$GITHUB_STEP_SUMMARY"
