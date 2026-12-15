@@ -14,7 +14,7 @@ on:
           # hotfix: patch bump cut from the latest *release tag's* commit
           # (not main HEAD), committed with [skip ci] and NOT dispatched —
           # cherry-pick fixes onto the branch first, then dispatch
-          # release.yml from it manually.
+          # release.yaml from it manually.
           - hotfix
 
 concurrency:

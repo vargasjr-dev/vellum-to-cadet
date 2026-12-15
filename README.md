@@ -110,7 +110,7 @@ truly done with them).
 
 ## Releasing
 
-`.github/workflows/release.yml` is dispatch-only and invocable by
+`.github/workflows/release.yaml` is dispatch-only and invocable by
 @dvargasfuertes: it checks out the target branch, typechecks + tests, bumps
 both package versions in lockstep, publishes to npm (trusted publishing via
 OIDC), tags, and merges the branch into main. Rehearse with `dry-run: true`.
